@@ -1165,10 +1165,43 @@ function lineaRef(nombre) {
   if (/BRASS|BRASIER|\bBRA\b|BRAL|\bTOP|TANGA|PANTY|PANTI|HIPSTER|BIKINI|BOXER|BRASILER|CACHET|THONG|CORSE|STRAPLES|BRIEF|INTERIOR|BOY SHORT/.test(n)) return 'Corsetería';
   return null;
 }
+/* Lo real de las ultimas 4 semanas (Santoni): docenas por dia por linea y eficiencia ponderada.
+   Se consulta a la nube una vez cada 6 horas por equipo y se guarda en el aparato. */
+var PROY_HIST = null, _proyHistCargando = false;
+try { PROY_HIST = JSON.parse(localStorage.getItem('swx_proy_hist') || 'null'); } catch(e) {}
+function cargarHistProy() {
+  if (_proyHistCargando) return;
+  if (PROY_HIST && Date.now() - PROY_HIST.ts < 6 * 3600000 && PROY_HIST.hoy === localDate()) return;
+  var db = initFichasFirebase(); if (!db) return;
+  _proyHistCargando = true;
+  var hoy = localDate(), d0 = new Date(); d0.setDate(d0.getDate() - 28);
+  var desde = d0.getFullYear() + '-' + pad2(d0.getMonth() + 1) + '-' + pad2(d0.getDate());
+  db.collection('fichas').where('fecha', '>=', desde).where('fecha', '<', hoy).get().then(function(snap) {
+    var tipoDe = {}; sg('maqs', []).forEach(function(m) { tipoDe[m.id] = m.type; });
+    var doc = { 'Control': 0, 'Deportivo': 0, 'Corsetería': 0 }, dias = {}, sStd = 0, sNet = 0;
+    snap.forEach(function(d) {
+      var l = d.data();
+      if (!l || l.tipo !== LOTES_TIPO || l._del || l.status !== 'cerrado' || tipoDe[l.maqId] !== 'santoni') return;
+      var ref = refOf(l.refId), lin = ref ? lineaRef(ref[1]) : null;
+      if (lin && ref[4] > 0 && l.tubos > 0) { doc[lin] += l.tubos / ref[4]; dias[l.fecha] = 1; }
+      var net = (l.dur || 0) - (l.parosMin || 0);
+      if (l.std > 0 && net > 0 && l.std / net < 2) { sStd += l.std; sNet += net; }   // lotes con datos absurdos no cuentan
+    });
+    var nd = Object.keys(dias).length;
+    PROY_HIST = { ts: Date.now(), hoy: hoy, desde: desde, dias: nd,
+      eff: sNet > 0 ? Math.round(sStd / sNet * 100) : null,
+      porDia: { 'Control': nd ? doc['Control'] / nd : 0, 'Deportivo': nd ? doc['Deportivo'] / nd : 0, 'Corsetería': nd ? doc['Corsetería'] / nd : 0 } };
+    try { localStorage.setItem('swx_proy_hist', JSON.stringify(PROY_HIST)); } catch(e) {}
+    _proyHistCargando = false;
+    var v = document.getElementById('view-dash'); if (v && v.classList.contains('on')) renderDash();
+  }).catch(function(e) { _proyHistCargando = false; console.warn('historial proyeccion', e); });
+}
 function renderProy(lotes, maqs, today) {
   var box = document.getElementById('d-proy'); if (!box) return;
   var LIN = ['Control', 'Deportivo', 'Corsetería'], R = {}, sinLote = 0, otras = 0, sinStd = 0;
   LIN.forEach(function(k) { R[k] = { maq: 0, par: 0, doc: 0, hoy: 0 }; });
+  try { cargarHistProy(); } catch(e) {}
+  var H = PROY_HIST, effUsar = (H && H.eff && H.eff >= 40 && H.eff <= 110) ? H.eff : EFF_META;
   var abiertoDe = {};
   lotes.forEach(function(l) { if (isOpen(l)) abiertoDe[l.maqId] = l; });
   maqs.forEach(function(m) {
@@ -1179,7 +1212,7 @@ function renderProy(lotes, maqs, today) {
     if (!lin) { otras++; return; }
     if (!(ref[5] > 0)) { sinStd++; return; }
     R[lin].maq++; if (l.parado) R[lin].par++;
-    R[lin].doc += 1440 * (EFF_META / 100) / ref[5];
+    R[lin].doc += 1440 * (effUsar / 100) / ref[5];
   });
   // producido hoy: lotes cerrados con fecha de hoy + avance de los abiertos
   var tipoDe = {}; maqs.forEach(function(m) { tipoDe[m.id] = m.type; });
@@ -1191,8 +1224,9 @@ function renderProy(lotes, maqs, today) {
     R[lin].hoy += t / ref[4];
   });
   var f0 = function(n) { return Math.round(n).toLocaleString('es-CO'); };
-  var tot = { maq: 0, par: 0, doc: 0, hoy: 0 };
-  LIN.forEach(function(k) { tot.maq += R[k].maq; tot.par += R[k].par; tot.doc += R[k].doc; tot.hoy += R[k].hoy; });
+  LIN.forEach(function(k) { R[k].real = H && H.dias ? H.porDia[k] : null; });
+  var tot = { maq: 0, par: 0, doc: 0, hoy: 0, real: H && H.dias ? 0 : null };
+  LIN.forEach(function(k) { tot.maq += R[k].maq; tot.par += R[k].par; tot.doc += R[k].doc; tot.hoy += R[k].hoy; if (tot.real !== null) tot.real += R[k].real; });
   var th = 'style="text-align:right;padding:.35rem .5rem;font-size:.7rem;color:var(--steel);text-transform:uppercase;border-bottom:1px solid var(--border)"';
   var td = 'style="text-align:right;padding:.4rem .5rem;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--border)"';
   var fila = function(nom, x, b) {
@@ -1200,6 +1234,7 @@ function renderProy(lotes, maqs, today) {
     return '<tr' + (b ? ' style="font-weight:800;background:var(--steell)"' : '') + '><td style="padding:.4rem .5rem;font-weight:700;border-bottom:1px solid var(--border)">' + nom + '</td>' +
       '<td ' + td + '>' + x.maq + (x.par ? ' <span style="color:var(--red,#dc2626);font-size:.72rem">(' + x.par + ' parada' + (x.par > 1 ? 's' : '') + ')</span>' : '') + '</td>' +
       '<td ' + td + '><b>' + f0(x.doc) + '</b></td>' +
+      '<td ' + td + '>' + (x.real === null ? '—' : f0(x.real)) + '</td>' +
       '<td ' + td + '>' + f0(x.hoy) + (pct !== null ? ' <span style="color:var(--steel);font-size:.72rem">(' + pct + '%)</span>' : '') + '</td>' +
       PROY_DIAS.map(function(d) { return '<td ' + td + '>' + f0(x.doc * d) + '</td>'; }).join('') + '</tr>';
   };
@@ -1208,10 +1243,13 @@ function renderProy(lotes, maqs, today) {
   if (otras) notas.push(otras + ' con camisetas, otra línea o referencia que no está en el catálogo');
   if (sinStd) notas.push(sinStd + ' con referencia sin estándar');
   box.innerHTML = '<div class="card" style="overflow-x:auto"><div class="card-t">Proyección Santoni por línea · en docenas · según lo que hay montado ahora</div>' +
-    '<table style="width:100%;border-collapse:collapse;font-size:.85rem;min-width:560px"><thead><tr><th ' + th.replace('right','left') + '>Línea</th><th ' + th + '>Máquinas trabajando</th><th ' + th + '>Docenas/día esperadas</th><th ' + th + '>Hoy llevan</th>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:.85rem;min-width:640px"><thead><tr><th ' + th.replace('right','left') + '>Línea</th><th ' + th + '>Máquinas trabajando</th><th ' + th + '>Docenas/día esperadas</th><th ' + th + '>Real promedio/día (4 sem.)</th><th ' + th + '>Hoy llevan</th>' +
     PROY_DIAS.map(function(d) { return '<th ' + th + '>' + d + ' días</th>'; }).join('') + '</tr></thead><tbody>' +
     LIN.map(function(k) { return fila(k, R[k]); }).join('') + fila('Total', tot, true) + '</tbody></table>' +
-    '<div class="stat-s" style="margin-top:.5rem">Esperado = 24 h × ' + EFF_META + '% ÷ min por docena de la referencia que tiene cada máquina. "Hoy llevan" = lotes cerrados de hoy + avance de los abiertos.' +
+    '<div class="stat-s" style="margin-top:.5rem">Esperado = 24 h × <b>' + effUsar + '%</b> ' +
+    (effUsar === EFF_META && !(H && H.eff) ? '(meta: aún no hay eficiencia real calculada)' : '(eficiencia real Santoni de las últimas 4 semanas)') +
+    ' ÷ min por docena de la referencia que tiene cada máquina. Real promedio = docenas de lotes cerrados ' + (H && H.dias ? 'en ' + H.dias + ' días con producción desde el ' + fmtDate(H.desde) : 'de las últimas 4 semanas (cargando…)') +
+    '. "Hoy llevan" = lotes cerrados de hoy + avance de los abiertos.' +
     (notas.length ? ' · ' + notas.join(' · ') : '') + '</div></div>';
 }
 
