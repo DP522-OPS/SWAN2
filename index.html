@@ -237,6 +237,7 @@ code{font-size:.71rem;background:var(--steell);padding:.1rem .3rem;border-radius
       <div class="tab on" id="tab-dash" onclick="goTo('dash')">Dashboard</div>
       <div class="tab" id="tab-reg" onclick="goTo('reg')">Registrar</div>
       <div class="tab" id="tab-hist" onclick="goTo('hist')">Historial</div>
+      <div class="tab" id="tab-sim" onclick="goTo('sim')">Capacidad</div>
       <div class="tab" id="tab-cfg" onclick="goTo('cfg')">Config</div>
     </div>
   </div>
@@ -754,6 +755,21 @@ code{font-size:.71rem;background:var(--steell);padding:.1rem .3rem;border-radius
 </div>
 
 <!-- ==================== CONFIG ==================== -->
+<div class="view" id="view-sim">
+  <div class="hdr">
+    <div>
+      <div class="hdr-t">Simulador de capacidad · Santoni</div>
+      <div style="font-size:.8rem;color:var(--steel)">Reparta las máquinas entre Control, Deportivo y Corsetería y vea cuántas docenas salen. Todo en docenas.</div>
+    </div>
+    <div style="display:flex;gap:.4rem;flex-wrap:wrap">
+      <button class="btn btn-navy btn-sm" onclick="simCargar('montado')">Cargar lo montado ahora</button>
+      <button class="btn btn-out btn-sm" onclick="simCargar('catalogo')">Reparto del catálogo</button>
+      <button class="btn btn-out btn-sm" onclick="simExportar()">Exportar Excel</button>
+    </div>
+  </div>
+  <div id="sim-body"></div>
+</div>
+
 <div class="view" id="view-cfg">
   <div class="hdr-t" style="margin-bottom:.85rem">Configuracion</div>
   <div class="ct">
@@ -1142,14 +1158,186 @@ function migrarMaqIds() {
 
 // ============ NAV ============
 function goTo(v) {
-  ['dash','reg','hist','cfg'].forEach(function(n) {
+  ['dash','reg','hist','sim','cfg'].forEach(function(n) {
     document.getElementById('view-'+n).classList.toggle('on', n===v);
     document.getElementById('tab-'+n).classList.toggle('on', n===v);
   });
   if (v==='dash') renderDash();
   if (v==='reg') { try { initReg(); } catch (e) { console.error('initReg', e); try { nfcUi(); } catch (e2) {} } }
   if (v==='hist') renderHist();
+  if (v==='sim') renderSim();
   if (v==='cfg') renderCfg();
+}
+
+/* ============ SIMULADOR DE CAPACIDAD (Santoni, en docenas) ============
+   Docenas/dia = maquinas x 60 x horas x eficiencia / min por docena.
+   Grupos = modelo + diametro de la configuracion de maquinas. Escenario guardado en el aparato. */
+var SIM_LIN = ['Control', 'Deportivo', 'Corsetería'];
+var SIM = null;
+function simGrupoDeRef(maq) {           // 'SM8 TOP 2V 16"' -> 'TOP2V 16"'
+  var m = String(maq || '').toUpperCase(), d = (m.match(/(\d+)\s*"?\s*$/) || [])[1];
+  if (!d || !/SM/.test(m)) return null;
+  var f = /SM4/.test(m) ? 'SM4' : /TOP\s*2\s*V/.test(m) ? 'TOP2V' : /TOP\s*2/.test(m) ? 'TOP2HIE' : 'TOP1';
+  return f + ' ' + d + '"';
+}
+function simGrupoDeMaq(m) { var d = String(m.diam || '').replace(/[^0-9.]/g, ''); return String(m.model || '').toUpperCase().replace(/\s+/g, '') + ' ' + d + '"'; }
+function simGrupos() {                  // [{g, n}] de las Santoni activas
+  var c = {}, o = [];
+  sg('maqs', []).forEach(function(m) {
+    if (m.type !== 'santoni' || m.active === false) return;
+    var g = simGrupoDeMaq(m); if (!(g in c)) { c[g] = 0; o.push(g); } c[g]++;
+  });
+  var ord = { TOP1: 1, TOP2V: 2, SM4: 3, TOP2HIE: 4 };
+  o.sort(function(a, b) { var x = a.split(' '), y = b.split(' '); return (ord[x[0]] || 9) - (ord[y[0]] || 9) || parseFloat(x[1]) - parseFloat(y[1]); });
+  return o.map(function(g) { return { g: g, n: c[g] }; });
+}
+function simCatalogo() {                // {grupo: {linea: [min/doc...]}}
+  var r = {};
+  REFS.forEach(function(x) {
+    if (x[2] !== 'santoni' || !(x[5] > 0)) return;
+    var g = simGrupoDeRef(x[3]), l = lineaRef(x[1]); if (!g || !l) return;
+    r[g] = r[g] || {}; (r[g][l] = r[g][l] || []).push(x[5]);
+  });
+  return r;
+}
+function simMediana(a) { if (!a || !a.length) return null; a = a.slice().sort(function(x, y) { return x - y; }); var m = Math.floor(a.length / 2); return Math.round((a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2) * 10) / 10; }
+function simNuevo() {
+  var H = PROY_HIST, eff = (H && H.eff && H.eff >= 40 && H.eff <= 110) ? H.eff : EFF_META;
+  return { eff: eff, horas: 24, dias: [16, 20, 24], asign: {}, std: {}, pedido: {} };
+}
+function simGuardar() { try { localStorage.setItem('swx_sim', JSON.stringify(SIM)); } catch(e) {} }
+function simAsegurar() {
+  if (!SIM) { try { SIM = JSON.parse(localStorage.getItem('swx_sim') || 'null'); } catch(e) { SIM = null; } }
+  var nuevo = !SIM; if (nuevo) SIM = simNuevo();
+  var cat = simCatalogo(), gs = simGrupos();
+  gs.forEach(function(x) {
+    if (!SIM.std[x.g]) { SIM.std[x.g] = {}; SIM_LIN.forEach(function(l) { SIM.std[x.g][l] = simMediana(cat[x.g] && cat[x.g][l]); }); }
+  });
+  if (nuevo) simCargar('catalogo', true);
+  return gs;
+}
+function simCargar(modo, silencio) {
+  var gs = simGrupos(), cat = simCatalogo();
+  SIM.asign = {};
+  if (modo === 'catalogo') {
+    gs.forEach(function(x) {   // proporcional a cuantas referencias de cada linea corren en el grupo (resto mayor)
+      var c = SIM_LIN.map(function(l) { return (cat[x.g] && cat[x.g][l] || []).length; }), s = c[0] + c[1] + c[2], a = {};
+      if (!s) { SIM_LIN.forEach(function(l) { a[l] = 0; }); SIM.asign[x.g] = a; return; }
+      var q = c.map(function(v) { return x.n * v / s; }), f = q.map(Math.floor), rest = x.n - f[0] - f[1] - f[2];
+      [0, 1, 2].sort(function(i, j) { return (q[j] - f[j]) - (q[i] - f[i]); }).slice(0, rest).forEach(function(i) { f[i]++; });
+      SIM_LIN.forEach(function(l, i) { a[l] = f[i]; }); SIM.asign[x.g] = a;
+    });
+  } else {                     // lo que tienen montado los operarios ahora
+    var grupoDe = {}; sg('maqs', []).forEach(function(m) { if (m.type === 'santoni') grupoDe[m.id] = simGrupoDeMaq(m); });
+    gs.forEach(function(x) { SIM.asign[x.g] = { 'Control': 0, 'Deportivo': 0, 'Corsetería': 0 }; });
+    sg_lotes().forEach(function(l) {
+      if (!isOpen(l)) return;
+      var g = grupoDe[l.maqId], ref = refOf(l.refId), lin = ref ? lineaRef(ref[1]) : null;
+      if (g && lin && SIM.asign[g]) SIM.asign[g][lin]++;
+    });
+  }
+  simGuardar();
+  if (!silencio) { renderSim(); toast(modo === 'catalogo' ? 'Reparto del catálogo cargado' : 'Cargado lo que está montado ahora'); }
+}
+function simCalc(gs) {
+  var R = {}; SIM_LIN.forEach(function(l) { R[l] = { maq: 0, doc: 0 }; });
+  var filas = gs.map(function(x) {
+    var a = SIM.asign[x.g] || {}, sd = SIM.std[x.g] || {}, f = { g: x.g, n: x.n, asig: 0, doc: {}, falta: [] };
+    SIM_LIN.forEach(function(l) {
+      var m = +a[l] || 0, st = +sd[l] || 0; f.asig += m;
+      f.doc[l] = (m > 0 && st > 0) ? m * 60 * SIM.horas * (SIM.eff / 100) / st : 0;
+      if (m > 0 && !(st > 0)) f.falta.push(l);
+      R[l].maq += m; R[l].doc += f.doc[l];
+    });
+    f.libre = x.n - f.asig; return f;
+  });
+  return { R: R, filas: filas };
+}
+function renderSim() {
+  var box = document.getElementById('sim-body'); if (!box) return;
+  var gs = simAsegurar(), C = simCalc(gs), R = C.R, H = PROY_HIST && PROY_HIST.dias ? PROY_HIST : null;
+  var f0 = function(n) { return Math.round(n || 0).toLocaleString('es-CO'); };
+  var num = function(path, val, w, step) { return '<input type="number" inputmode="decimal" class="inp" style="width:' + (w || 70) + 'px;padding:.3rem .4rem;text-align:right;background:#fffbe6" value="' + (val === null || val === undefined ? '' : val) + '" step="' + (step || 1) + '" min="0" data-p="' + String(path).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '" onchange="simSet(this.dataset.p,this.value)">'; };
+  var tot = { maq: 0, doc: 0 }; SIM_LIN.forEach(function(l) { tot.maq += R[l].maq; tot.doc += R[l].doc; });
+  var h = '<div class="card" style="display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-end">' +
+    '<div><div class="stat-l">Eficiencia %</div>' + num('eff', SIM.eff, 80) + '</div>' +
+    '<div><div class="stat-l">Horas por día</div>' + num('horas', SIM.horas, 80) + '</div>' +
+    '<div><div class="stat-l">Días a proyectar</div>' + num('dias.0', SIM.dias[0], 64) + ' ' + num('dias.1', SIM.dias[1], 64) + ' ' + num('dias.2', SIM.dias[2], 64) + '</div>' +
+    '<div class="stat-s" style="flex:1;min-width:200px">' + (PROY_HIST && PROY_HIST.eff ? 'Eficiencia real Santoni últimas 4 semanas: <b>' + PROY_HIST.eff + '%</b>' : 'Aún no hay eficiencia real calculada; se usa la meta.') + ' Las casillas amarillas se pueden cambiar.</div></div>';
+  // resumen
+  var th = 'style="text-align:right;padding:.4rem .5rem;font-size:.7rem;color:var(--steel);text-transform:uppercase;border-bottom:1px solid var(--border)"';
+  var td = 'style="text-align:right;padding:.45rem .5rem;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--border)"';
+  var tdl = 'style="padding:.45rem .5rem;font-weight:700;border-bottom:1px solid var(--border)"';
+  h += '<div class="card" style="overflow-x:auto"><div class="card-t">Resumen por línea · docenas</div><table style="width:100%;border-collapse:collapse;font-size:.88rem;min-width:720px"><thead><tr>' +
+    '<th ' + th.replace('right', 'left') + '>Línea</th><th ' + th + '>Máquinas</th><th ' + th + '>Docenas/día</th>' +
+    SIM.dias.map(function(d) { return '<th ' + th + '>En ' + d + ' días</th>'; }).join('') +
+    '<th ' + th + '>Real/día (4 sem.)</th><th ' + th + '>Pedido (docenas)</th><th ' + th + '>Días para cumplirlo</th></tr></thead><tbody>';
+  var filaRes = function(nom, x, real, ped, b) {
+    var dn = (!b && ped > 0 && x.doc > 0) ? Math.ceil(ped / x.doc * 10) / 10 : null;   // el total mezcla lineas: no se calcula
+    return '<tr' + (b ? ' style="font-weight:800;background:var(--steell)"' : '') + '><td ' + tdl + '>' + nom + '</td><td ' + td + '>' + x.maq + '</td><td ' + td + '><b>' + f0(x.doc) + '</b></td>' +
+      SIM.dias.map(function(d) { return '<td ' + td + '>' + f0(x.doc * d) + '</td>'; }).join('') +
+      '<td ' + td + '>' + (real === null ? '—' : f0(real)) + '</td>' +
+      '<td ' + td + '>' + (b ? f0(ped) : num('pedido.' + nom, SIM.pedido[nom] || '', 90)) + '</td>' +
+      '<td ' + td + '>' + (dn === null ? '—' : dn.toLocaleString('es-CO')) + '</td></tr>';
+  };
+  var pedTot = 0, realTot = H ? 0 : null;
+  SIM_LIN.forEach(function(l) { var p = +SIM.pedido[l] || 0; pedTot += p; if (H) realTot += H.porDia[l] || 0; h += filaRes(l, R[l], H ? H.porDia[l] : null, p); });
+  h += filaRes('Total', tot, realTot, pedTot, true) + '</tbody></table>' +
+    '<div class="stat-s" style="margin-top:.5rem">Pedido: escriba las docenas que necesita de cada línea y verá en cuántos días salen con este reparto. Para cumplirlo en N días, la línea debe sacar pedido ÷ N docenas al día.</div></div>';
+  // grupos
+  var thc = th.replace('right', 'center');
+  h += '<div class="card" style="overflow-x:auto"><div class="card-t">Máquinas por grupo · reparta cada grupo entre las tres líneas</div><table style="width:100%;border-collapse:collapse;font-size:.85rem;min-width:900px"><thead><tr>' +
+    '<th ' + th.replace('right', 'left') + '>Grupo</th><th ' + th + '>Máq.</th>' + SIM_LIN.map(function(l) { return '<th ' + thc + '>' + l + '<br><span style="font-weight:400;text-transform:none">máquinas</span></th>'; }).join('') +
+    '<th ' + th + '>Sin asignar</th>' + SIM_LIN.map(function(l) { return '<th ' + thc + '>Min/doc<br><span style="font-weight:400;text-transform:none">' + l + '</span></th>'; }).join('') +
+    SIM_LIN.map(function(l) { return '<th ' + th + '>Doc/día<br><span style="font-weight:400;text-transform:none">' + l + '</span></th>'; }).join('') + '</tr></thead><tbody>';
+  C.filas.forEach(function(f) {
+    var a = SIM.asign[f.g] || {}, sd = SIM.std[f.g] || {};
+    var libre = f.libre === 0 ? '0' : '<b style="color:' + (f.libre < 0 ? 'var(--red,#dc2626)' : 'var(--amberd,#b45309)') + '">' + f.libre + '</b>';
+    h += '<tr><td ' + tdl + '>' + String(f.g).replace(/[<>&]/g, '') + '</td><td ' + td + '>' + f.n + '</td>' +
+      SIM_LIN.map(function(l) { return '<td ' + td.replace('right', 'center') + '>' + num('asign|' + f.g + '|' + l, +a[l] || 0, 60) + '</td>'; }).join('') +
+      '<td ' + td + '>' + libre + '</td>' +
+      SIM_LIN.map(function(l) { var bad = f.falta.indexOf(l) >= 0; return '<td ' + td.replace('right', 'center') + '>' + num('std|' + f.g + '|' + l, sd[l], 72, 0.1).replace('background:#fffbe6', bad ? 'background:#fee2e2' : 'background:#fffbe6') + '</td>'; }).join('') +
+      SIM_LIN.map(function(l) { return '<td ' + td + '>' + f0(f.doc[l]) + '</td>'; }).join('') + '</tr>';
+  });
+  var libT = C.filas.reduce(function(s, f) { return s + f.libre; }, 0);
+  h += '<tr style="font-weight:800;background:var(--steell)"><td ' + tdl + '>Total</td><td ' + td + '>' + C.filas.reduce(function(s, f) { return s + f.n; }, 0) + '</td>' +
+    SIM_LIN.map(function(l) { return '<td ' + td.replace('right', 'center') + '>' + R[l].maq + '</td>'; }).join('') + '<td ' + td + '>' + libT + '</td><td ' + td + ' colspan="3"></td>' +
+    SIM_LIN.map(function(l) { return '<td ' + td + '>' + f0(R[l].doc) + '</td>'; }).join('') + '</tr></tbody></table>' +
+    '<div class="stat-s" style="margin-top:.5rem">Docenas/día = máquinas × 60 × horas × eficiencia ÷ min por docena. Min/doc: mediana de las referencias del catálogo de esa línea en ese grupo; cámbiela por la de la referencia que va a correr. ' +
+    'En rojo: hay máquinas en una línea sin min/doc (no suman). "Sin asignar" debe quedar en 0. El escenario queda guardado en este equipo.</div></div>';
+  box.innerHTML = h;
+}
+function simSet(path, v) {
+  var p = path.split(path.indexOf('|') >= 0 ? '|' : '.'), n = v === '' ? null : parseFloat(String(v).replace(',', '.'));
+  if (n !== null && (isNaN(n) || n < 0)) { renderSim(); return; }
+  if (p[0] === 'eff' || p[0] === 'horas') SIM[p[0]] = n || 0;
+  else if (p[0] === 'dias') SIM.dias[+p[1]] = Math.round(n || 0);
+  else if (p[0] === 'pedido') SIM.pedido[p[1]] = n;
+  else { var o = SIM[p[0]]; o[p[1]] = o[p[1]] || {}; o[p[1]][p[2]] = p[0] === 'asign' ? Math.round(n || 0) : n; }
+  simGuardar(); renderSim();
+}
+function simExportar() {
+  if (typeof XLSX === 'undefined') {   // la libreria de Excel se carga solo cuando se necesita
+    var sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    sc.onload = function() { simExportar(); };
+    sc.onerror = function() { toast('No se pudo cargar la herramienta de Excel. Revise el internet.'); };
+    document.head.appendChild(sc); return;
+  }
+  var gs = simAsegurar(), C = simCalc(gs), R = C.R, H = PROY_HIST && PROY_HIST.dias ? PROY_HIST : null, r1 = [];
+  r1.push(['Simulador de capacidad Santoni (docenas)']); r1.push(['Eficiencia %', SIM.eff], ['Horas por día', SIM.horas]); r1.push([]);
+  r1.push(['Línea', 'Máquinas', 'Docenas/día'].concat(SIM.dias.map(function(d) { return 'En ' + d + ' días'; })).concat(['Real/día (4 sem.)', 'Pedido (docenas)', 'Días para cumplirlo']));
+  SIM_LIN.forEach(function(l) {
+    var p = +SIM.pedido[l] || 0;
+    r1.push([l, R[l].maq, Math.round(R[l].doc)].concat(SIM.dias.map(function(d) { return Math.round(R[l].doc * d); })).concat([H ? Math.round(H.porDia[l]) : '', p || '', (p && R[l].doc) ? Math.round(p / R[l].doc * 10) / 10 : '']));
+  });
+  var r2 = [['Grupo', 'Máquinas'].concat(SIM_LIN.map(function(l) { return l + ' (máq.)'; })).concat(['Sin asignar']).concat(SIM_LIN.map(function(l) { return 'Min/doc ' + l; })).concat(SIM_LIN.map(function(l) { return 'Doc/día ' + l; }))];
+  C.filas.forEach(function(f) { var a = SIM.asign[f.g] || {}, sd = SIM.std[f.g] || {};
+    r2.push([f.g, f.n].concat(SIM_LIN.map(function(l) { return +a[l] || 0; })).concat([f.libre]).concat(SIM_LIN.map(function(l) { return sd[l] || ''; })).concat(SIM_LIN.map(function(l) { return Math.round(f.doc[l]); }))); });
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(r1), 'Resumen');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(r2), 'Por grupo');
+  XLSX.writeFile(wb, 'Capacidad_Santoni_' + localDate() + '.xlsx');
 }
 
 // ============ DASHBOARD ============
