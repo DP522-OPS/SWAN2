@@ -337,6 +337,7 @@ code{font-size:.71rem;background:var(--steell);padding:.1rem .3rem;border-radius
     <div class="card"><div class="stat-l">Lotes abiertos (en proceso)</div><div class="stat-v" id="d-maq" style="color:var(--green)">0</div></div>
     <div class="card"><div class="stat-l">Ef. promedio</div><div class="stat-v" id="d-eff" style="color:var(--steel)">--</div></div>
   </div>
+  <div id="d-proy"></div>
   <div class="tgrid" id="d-teams"></div>
 </div>
 
@@ -1152,6 +1153,68 @@ function goTo(v) {
 }
 
 // ============ DASHBOARD ============
+/* ============ PROYECCION SANTONI POR LINEA ============
+   Con lo que registran los operarios: cada Santoni con lote abierto aporta
+   24 h x EFF_META / (min por docena de la referencia montada). */
+var PROY_DIAS = [16, 20, 24];
+function lineaRef(nombre) {
+  var n = String(nombre || '').toUpperCase();
+  if (/^(MANGA|MANGAS|CINTURA|BOLSILLO|CUELLOS?|BASE)\b/.test(n)) return null;
+  if (/SPORT|DEPORT|MOTION|LEGGIN|JOGGER|BICICLET|PANTALON|ENTERIZO|TOP BASIC|ACTIVE|\bFIT\b|\bRUN|YOGA|GYM|CICLIS|SHORT TRAINING|WORKOUT|BIKER|CHAQUETA/.test(n)) return 'Deportivo';
+  if (/FAJA|CONTROL|CTRL|BODY|SHAP|EVOLUTION|SCULPT|MOLDE|REDUC|CINTURILLA|CALZON|HIGH WAIST|BUSTO LIBRE|COOPER|MAGIC|SECOND SKIN|CORPI|LEVANTA|TALLE|MATERNITY/.test(n)) return 'Control';
+  if (/BRASS|BRASIER|\bBRA\b|BRAL|\bTOP|TANGA|PANTY|PANTI|HIPSTER|BIKINI|BOXER|BRASILER|CACHET|THONG|CORSE|STRAPLES|BRIEF|INTERIOR|BOY SHORT/.test(n)) return 'Corsetería';
+  return null;
+}
+function renderProy(lotes, maqs, today) {
+  var box = document.getElementById('d-proy'); if (!box) return;
+  var LIN = ['Control', 'Deportivo', 'Corsetería'], R = {}, sinLote = 0, otras = 0, sinStd = 0;
+  LIN.forEach(function(k) { R[k] = { maq: 0, par: 0, doc: 0, hoy: 0 }; });
+  var abiertoDe = {};
+  lotes.forEach(function(l) { if (isOpen(l)) abiertoDe[l.maqId] = l; });
+  maqs.forEach(function(m) {
+    if (m.type !== 'santoni' || m.active === false) return;
+    var l = abiertoDe[m.id];
+    if (!l) { sinLote++; return; }
+    var ref = refOf(l.refId), lin = ref ? lineaRef(ref[1]) : null;
+    if (!lin) { otras++; return; }
+    if (!(ref[5] > 0)) { sinStd++; return; }
+    R[lin].maq++; if (l.parado) R[lin].par++;
+    R[lin].doc += 1440 * (EFF_META / 100) / ref[5];
+  });
+  // producido hoy: lotes cerrados con fecha de hoy + avance de los abiertos
+  var tipoDe = {}; maqs.forEach(function(m) { tipoDe[m.id] = m.type; });
+  lotes.forEach(function(l) {
+    if (l.fecha !== today || tipoDe[l.maqId] !== 'santoni') return;
+    var ref = refOf(l.refId), lin = ref ? lineaRef(ref[1]) : null;
+    if (!lin || !(ref[4] > 0)) return;
+    var t = isOpen(l) ? ((l.ctrAct && l.ctrAct.tubos) || 0) : (l.tubos || 0);
+    R[lin].hoy += t / ref[4];
+  });
+  var f0 = function(n) { return Math.round(n).toLocaleString('es-CO'); };
+  var tot = { maq: 0, par: 0, doc: 0, hoy: 0 };
+  LIN.forEach(function(k) { tot.maq += R[k].maq; tot.par += R[k].par; tot.doc += R[k].doc; tot.hoy += R[k].hoy; });
+  var th = 'style="text-align:right;padding:.35rem .5rem;font-size:.7rem;color:var(--steel);text-transform:uppercase;border-bottom:1px solid var(--border)"';
+  var td = 'style="text-align:right;padding:.4rem .5rem;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--border)"';
+  var fila = function(nom, x, b) {
+    var pct = x.doc > 0 ? Math.round(x.hoy / x.doc * 100) : null;
+    return '<tr' + (b ? ' style="font-weight:800;background:var(--steell)"' : '') + '><td style="padding:.4rem .5rem;font-weight:700;border-bottom:1px solid var(--border)">' + nom + '</td>' +
+      '<td ' + td + '>' + x.maq + (x.par ? ' <span style="color:var(--red,#dc2626);font-size:.72rem">(' + x.par + ' parada' + (x.par > 1 ? 's' : '') + ')</span>' : '') + '</td>' +
+      '<td ' + td + '><b>' + f0(x.doc) + '</b></td>' +
+      '<td ' + td + '>' + f0(x.hoy) + (pct !== null ? ' <span style="color:var(--steel);font-size:.72rem">(' + pct + '%)</span>' : '') + '</td>' +
+      PROY_DIAS.map(function(d) { return '<td ' + td + '>' + f0(x.doc * d) + '</td>'; }).join('') + '</tr>';
+  };
+  var notas = [];
+  if (sinLote) notas.push(sinLote + ' Santoni sin lote abierto (no cuentan)');
+  if (otras) notas.push(otras + ' con camisetas, otra línea o referencia que no está en el catálogo');
+  if (sinStd) notas.push(sinStd + ' con referencia sin estándar');
+  box.innerHTML = '<div class="card" style="overflow-x:auto"><div class="card-t">Proyección Santoni por línea · en docenas · según lo que hay montado ahora</div>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:.85rem;min-width:560px"><thead><tr><th ' + th.replace('right','left') + '>Línea</th><th ' + th + '>Máquinas trabajando</th><th ' + th + '>Docenas/día esperadas</th><th ' + th + '>Hoy llevan</th>' +
+    PROY_DIAS.map(function(d) { return '<th ' + th + '>' + d + ' días</th>'; }).join('') + '</tr></thead><tbody>' +
+    LIN.map(function(k) { return fila(k, R[k]); }).join('') + fila('Total', tot, true) + '</tbody></table>' +
+    '<div class="stat-s" style="margin-top:.5rem">Esperado = 24 h × ' + EFF_META + '% ÷ min por docena de la referencia que tiene cada máquina. "Hoy llevan" = lotes cerrados de hoy + avance de los abiertos.' +
+    (notas.length ? ' · ' + notas.join(' · ') : '') + '</div></div>';
+}
+
 function renderDash() {
   var today = localDate();
   document.getElementById('d-date').textContent = fmtDate(today);
@@ -1174,6 +1237,7 @@ function renderDash() {
   }
   var avg_eff = eff_cnt ? Math.round(eff_sum / eff_cnt) : null;
 
+  try { renderProy(lotes, maqs, today); } catch(e) { console.warn('proyeccion', e); }
   document.getElementById('d-lotes').textContent = hoy.length;
   document.getElementById('d-tubos').textContent = total_t.toLocaleString();
   document.getElementById('d-maq').textContent = abiertos.length;
