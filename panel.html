@@ -102,6 +102,11 @@ body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#fff;c
   .navitem.active{border-left:none;border-bottom-color:#c9a227}
   .content{padding:28px 20px}
 }
+.share{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-8px 0 14px;padding:8px 12px;background:#f6f8fa;border:1px solid #e6e8eb;border-top:none;font-size:12px;color:#5b6470}
+.share code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#0f2942;background:#fff;border:1px solid #e6e8eb;border-radius:6px;padding:4px 8px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text;user-select:all}
+.share button,.share a{font:inherit;font-weight:700;font-size:12px;border:1px solid #cfd5dc;background:#fff;color:#0f2942;border-radius:6px;padding:5px 10px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.share button:hover,.share a:hover{background:#eef1f4}
+.share .ok{background:#059669;border-color:#059669;color:#fff}
 </style>
 </head>
 <body>
@@ -331,10 +336,6 @@ body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#fff;c
         <div style="flex-grow:1"><div class="row-t">Abrir hojas de vida de máquinas</div><div class="row-d">Mantenimientos, cambios de elementos, notas rápidas y fotos del estado de cada máquina. El mecánico toca la máquina y registra en segundos.</div></div>
         <span class="row-tag tag-cfg">Mecánica</span>
       </a>
-      <div class="row" style="cursor:default;background:#f6f8fa">
-        <div class="row-icon">📱</div>
-        <div style="flex-grow:1"><div class="row-t">Para los técnicos</div><div class="row-d">Comparte con ellos la dirección directa, para que la abran en el celular sin pasar por el panel: dp522-ops.github.io/SWAN2/maquinas.html</div></div>
-      </div>
     </div>
 
     <!-- PERSONAL -->
@@ -399,6 +400,34 @@ body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#fff;c
 </div>
 
 <script>
+/* Debajo de cada herramienta: su direccion directa para compartir (copiar o enviar por WhatsApp) */
+(function () {
+  function copiar(txt, btn) {
+    function hecho() { btn.textContent = '✓ Copiada'; btn.classList.add('ok'); setTimeout(function () { btn.textContent = 'Copiar'; btn.classList.remove('ok'); }, 1800); }
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(txt).then(hecho, function () { viejo(); }); } else viejo();
+    function viejo() { var t = document.createElement('textarea'); t.value = txt; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); hecho(); } catch (e) { prompt('Copie la dirección:', txt); } document.body.removeChild(t); }
+  }
+  var filas = document.querySelectorAll('.section a.row[href^="http"]');
+  for (var i = 0; i < filas.length; i++) {
+    var a = filas[i], url = a.href, nombre = (a.querySelector('.row-t') || {}).textContent || 'Herramienta';
+    var bar = document.createElement('div'); bar.className = 'share';
+    var code = document.createElement('code'); code.textContent = url.replace(/^https?:\/\//, ''); code.title = url;
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copiar';
+    b.onclick = (function (u, btn) { return function () { copiar(u, btn); }; })(url, b);
+    var w = document.createElement('a'); w.textContent = 'WhatsApp'; w.target = '_blank'; w.rel = 'noopener';
+    w.href = 'https://wa.me/?text=' + encodeURIComponent(nombre.trim() + ': ' + url);
+    var lbl = document.createElement('span'); lbl.textContent = 'Compartir:';
+    bar.appendChild(lbl); bar.appendChild(code); bar.appendChild(b); bar.appendChild(w);
+    if (navigator.share) {
+      var sh = document.createElement('button'); sh.type = 'button'; sh.textContent = 'Enviar…';
+      sh.onclick = (function (u, n) { return function () { navigator.share({ title: n, url: u }).catch(function () {}); }; })(url, nombre.trim());
+      bar.appendChild(sh);
+    }
+    a.parentNode.insertBefore(bar, a.nextSibling);
+  }
+})();
+
 // FUNCIONES DE CONTROL DE SECCIONES
 function showSection(name) {
   var secs = ['flujo', 'produccion', 'planta', 'maquinas', 'personal', 'fichas', 'desarrollo', 'materia', 'config'];
