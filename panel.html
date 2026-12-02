@@ -142,6 +142,12 @@ body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#fff;c
   <!-- CONTENIDO PRINCIPAL -->
   <div class="content wide" id="mainContent">
 
+    <!-- DIRECCION DEL PANEL COMPLETO, visible en todas las secciones -->
+    <a class="row" id="panelLink" href="https://dp522-ops.github.io/SWAN2/panel.html" target="_blank" rel="noopener" style="margin-bottom:12px;padding:14px 18px;background:#0f2942;border-color:#0f2942">
+      <div class="row-icon" style="background:#1d3b5c;color:#fff">🧭</div>
+      <div style="flex-grow:1"><div class="row-t" style="color:#fff">Panel de herramientas completo</div><div class="row-d" style="color:#c3ccd6">La dirección de esta página, con todas las herramientas. Compártala con quien deba ver todo el sistema.</div></div>
+    </a>
+
     <!-- 1. CÓMO FUNCIONA (FLUJO PASO A PASO DETALLADO) -->
     <div class="section active" id="sec-flujo">
       <div class="sec-title">Cómo funciona todo el sistema</div>
@@ -408,7 +414,7 @@ body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#fff;c
     function viejo() { var t = document.createElement('textarea'); t.value = txt; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select();
       try { document.execCommand('copy'); hecho(); } catch (e) { prompt('Copie la dirección:', txt); } document.body.removeChild(t); }
   }
-  var filas = document.querySelectorAll('.section a.row[href^="http"]');
+  var filas = document.querySelectorAll('#panelLink, .section a.row[href^="http"]');
   for (var i = 0; i < filas.length; i++) {
     var a = filas[i], url = a.href, nombre = (a.querySelector('.row-t') || {}).textContent || 'Herramienta';
     var bar = document.createElement('div'); bar.className = 'share';
