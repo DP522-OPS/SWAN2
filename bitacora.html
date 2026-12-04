@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<meta name="swx-ver" content="2026-12-04a">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bitácora de planta</title>
@@ -203,5 +204,10 @@ function editar(id){
 function borrar(id){if(!confirm('¿Borrar esta nota?'))return;col.doc(id).set({_del:true,_upd:Date.now()},{merge:true});}
 init();
 </script>
+<script>/* auto-actualizar: si hay versión nueva publicada, recarga sin caché */
+(function(){var V=document.querySelector('meta[name=swx-ver]').content;
+function chk(){fetch(location.pathname+'?nc='+Date.now(),{cache:'no-store'}).then(function(r){return r.text();}).then(function(t){var m=t.match(/name="swx-ver" content="([^"]+)"/);
+if(m&&m[1]!==V){var u=location.pathname+'?v='+m[1]+location.hash;if(location.search.indexOf('v='+m[1])<0)location.replace(u);}}).catch(function(){});}
+chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk();});})();</script>
 </body>
 </html>
