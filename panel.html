@@ -107,6 +107,24 @@ body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#fff;c
 .share button,.share a{font:inherit;font-weight:700;font-size:12px;border:1px solid #cfd5dc;background:#fff;color:#0f2942;border-radius:6px;padding:5px 10px;cursor:pointer;text-decoration:none;white-space:nowrap}
 .share button:hover,.share a:hover{background:#eef1f4}
 .share .ok{background:#059669;border-color:#059669;color:#fff}
+
+.av{border:1px solid #e6e8eb;background:#fff;padding:18px 20px;margin:4px 0 26px}
+.av-t{font-size:11px;font-weight:800;letter-spacing:1px;color:#c9a227;text-transform:uppercase}
+.av-h{font-size:16px;font-weight:700;color:#111;margin:4px 0 14px}
+.av-g{display:grid;grid-template-columns:230px 1fr 1fr;gap:16px;align-items:start}
+.av-img{width:100%;border:1px solid #d7dbe0;cursor:zoom-in;display:block}
+.av-cap{font-size:10.5px;color:#7a8490;margin-top:5px;line-height:1.4}
+.av-col{border-top:3px solid #b23b3b;padding-top:10px}
+.av-col.now{border-top-color:#1e7a4c}
+.av-col b.k{display:block;font-size:12px;letter-spacing:.5px;text-transform:uppercase;margin-bottom:6px}
+.av-col ul{margin:0;padding-left:17px;font-size:12.3px;color:#3d4652;line-height:1.6}
+.av-ej{margin-top:14px;background:#f6f7f9;padding:10px 14px;font-size:12.3px;color:#3d4652;line-height:1.6}
+.av-ej table{border-collapse:collapse;width:100%;margin-top:6px;font-size:12px}
+.av-ej td,.av-ej th{padding:4px 8px;border-bottom:1px solid #e1e4e8;text-align:left}
+.av-ej th{font-size:10.5px;text-transform:uppercase;color:#7a8490}
+#avZoom{position:fixed;inset:0;background:rgba(10,20,30,.85);display:none;align-items:center;justify-content:center;z-index:999;cursor:zoom-out;padding:20px}
+#avZoom img{max-width:100%;max-height:100%}
+@media(max-width:900px){.av-g{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -152,6 +170,51 @@ body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#fff;c
     <div class="section active" id="sec-flujo">
       <div class="sec-title">Cómo funciona todo el sistema</div>
       <div class="sec-sub">El flujo completo, de principio a fin: de la ficha técnica al Gantt de planeación</div>
+
+
+      <div class="av" id="antesAhora">
+        <div class="av-t">Antes vs. ahora</div>
+        <div class="av-h">Del Excel por referencia a un sistema conectado</div>
+        <div class="av-g">
+          <div>
+            <img class="av-img" src="img/antes_costeo.jpg" alt="Formato anterior F-CIR-002 en Excel" onclick="document.getElementById('avZoom').style.display='flex'">
+            <div class="av-cap">Antes: F-CIR-002 Rev. 9 en Excel (.xlsm), ref. 1T5677 Body Shape Straple Tanga. Clic para ampliar.</div>
+          </div>
+          <div class="av-col">
+            <b class="k" style="color:#b23b3b">Antes</b>
+            <ul>
+              <li>Un archivo .xlsm con macros por cada referencia, guardado en carpetas.</li>
+              <li>Consumo de hilo pesando cono por cono: peso inicial − peso final, digitado a mano.</li>
+              <li>Lotes, items y títulos escritos cada vez; un error de digitación pasa sin aviso.</li>
+              <li>Firmas en hoja aparte; aprobar implicaba imprimir o pasar el archivo de mano en mano.</li>
+              <li>Control de versiones por "Revisión 9" en el nombre; no se sabe cuál es la vigente.</li>
+              <li>El dato muere en el archivo: no alimenta eficiencia, pedido de hilo ni capacidad.</li>
+            </ul>
+          </div>
+          <div class="av-col now">
+            <b class="k" style="color:#1e7a4c">Ahora</b>
+            <ul>
+              <li>Ficha web única en la nube; se abre desde cualquier PC o celular.</li>
+              <li>Hilos, lotes e items salen del catálogo; el consumo se calcula por % y peso estándar.</li>
+              <li>Aprobación digital por correo con firma, PDF listo, enhebrado y medidas en la misma ficha.</li>
+              <li>Tiempo estándar y tubos/docena alimentan solos la eficiencia por operario, máquina y turno.</li>
+              <li>El mismo dato arma el pedido diario de hilo y el simulador de capacidad en docenas.</li>
+              <li>Historial, papelera y respaldo diario automático en Drive.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="av-ej">
+          <b>Ejemplo real · ref. 1T5677 (máquina S67 TOP-2V, 16"/17")</b>
+          <table>
+            <tr><th>Dato</th><th>Antes (Excel)</th><th>Ahora (sistema)</th></tr>
+            <tr><td>Tiempo por tubo</td><td>5 min 47 s, digitado</td><td>Estándar en catálogo → eficiencia en vivo</td></tr>
+            <tr><td>Peso docena</td><td>1.584 g, sumando pesadas</td><td>Calculado de la estructura de hilos</td></tr>
+            <tr><td>Capacidad</td><td>20,75 doc/día al 100 %, fijo</td><td>Doc/día con eficiencia real de la planta</td></tr>
+            <tr><td>Hilo (Lycra 44-22-7 S/Z, Nylon 44-34-1 S/Z)</td><td>Pesar 4 conos por hilo</td><td>Kilos por lote en el pedido diario a bodega</td></tr>
+          </table>
+        </div>
+      </div>
+      <div id="avZoom" onclick="this.style.display='none'"><img src="img/antes_costeo.jpg" alt=""></div>
 
       <div class="fc">
         <div class="fc-fase">Fase 1 · Ingeniería (una vez por referencia)</div>
