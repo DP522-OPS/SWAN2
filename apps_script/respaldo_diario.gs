@@ -286,6 +286,6 @@ function instalarDisparador() {
    - Devolver todo a una fecha:     "restaurarTodo" (pide confirmacion; se pierde
                                     lo registrado despues de esa fecha).
 
-   NOTA: cuando se cierre la base de datos con inicio de sesion, este script
-   necesita un ajuste para identificarse. Avise antes de cerrar las reglas.
+   NOTA: el script entra a la base con la cuenta de Google del dueno
+   (permiso datastore en appsscript.json); funciona con las reglas cerradas.
    ============================================================ */
