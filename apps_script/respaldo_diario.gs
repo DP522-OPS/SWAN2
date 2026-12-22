@@ -14,7 +14,7 @@
 
 // ===================== CONFIGURACION (edite aqui) =====================
 var PROYECTO = 'swantex-produccion';     // proyecto de Firebase
-var COLECCION = 'fichas';                // coleccion que se copia
+var COLECCIONES = ['fichas', 'personal']; // colecciones que se copian ('personal' es la privada)
 var CARPETA = 'Respaldo base de datos planta'; // carpeta en Google Drive
 var DIAS_A_GUARDAR = 30;                 // copias diarias que se conservan
 var HORA = 2;                            // hora de la copia (2 = 2:00 am)
@@ -44,13 +44,13 @@ function respaldoDiario() {
       var raiz = carpetaRaiz_();
       var viejas = raiz.getFoldersByName(dia);
       while (viejas.hasNext()) viejas.next().setTrashed(true); // si se repite el mismo dia, reemplaza
-      est = { dia: dia, carpeta: raiz.createFolder(dia).getId(), cursor: '', parte: 0, total: 0, bytes: 0, tipos: {} };
+      est = { dia: dia, carpeta: raiz.createFolder(dia).getId(), col: 0, cursor: '', parte: 0, total: 0, bytes: 0, tipos: {} };
     }
     var carpeta = DriveApp.getFolderById(est.carpeta);
     var lote = [], peso = 0, pag = PAGINA_, fin = false;
 
     while (!fin) {
-      var r = consultar_(est.cursor, pag);
+      var r = consultar_(COLECCIONES[est.col || 0], est.cursor, pag);
       if (r.reducir) { if (pag === 1) throw new Error('Un registro pesa mas de lo que se puede leer: despues de ' + est.cursor); pag = Math.max(1, Math.floor(pag / 4)); continue; }
       r.docs.forEach(function (d) {
         lote.push(d);
@@ -59,7 +59,10 @@ function respaldoDiario() {
       });
       peso += r.bytes; est.total += r.docs.length; est.bytes += r.bytes;
       if (r.docs.length) est.cursor = r.docs[r.docs.length - 1].name;
-      fin = r.docs.length < pag;
+      if (r.docs.length < pag) {               // se acabo esta coleccion: sigue la otra
+        est.col = (est.col || 0) + 1; est.cursor = '';
+        fin = est.col >= COLECCIONES.length;
+      }
       if (r.bytes > MAX_PARTE_ && pag > 1) pag = Math.max(1, Math.floor(pag / 4));        // registros pesados: pide de a menos
       else if (pag < PAGINA_ && r.bytes < 3 * 1024 * 1024) pag = Math.min(PAGINA_, pag * 2);
 
@@ -151,13 +154,16 @@ function restaurarDocumento() {
 
 /** Devuelve solo los registros que estan en la copia y ya NO estan en la base. No toca lo que existe. */
 function restaurarFaltantes() {
-  var actuales = {}, cursor = '', pag = PAGINA_;
-  while (true) {
-    var r = consultar_(cursor, pag, true);
-    r.docs.forEach(function (d) { actuales[d.name] = 1; });
-    if (r.docs.length < pag) break;
-    cursor = r.docs[r.docs.length - 1].name;
-  }
+  var actuales = {}, pag = PAGINA_;
+  COLECCIONES.forEach(function (coleccion) {
+    var cursor = '';
+    while (true) {
+      var r = consultar_(coleccion, cursor, pag, true);
+      r.docs.forEach(function (d) { actuales[d.name] = 1; });
+      if (r.docs.length < pag) break;
+      cursor = r.docs[r.docs.length - 1].name;
+    }
+  });
   var n = 0, vistos = 0;
   recorrerCopia_(function (d) { vistos++; if (!actuales[d.name]) { escribir_(d); n++; } });
   Logger.log('Registros en la copia: ' + vistos + '. Faltaban y se devolvieron: ' + n);
@@ -174,8 +180,8 @@ function restaurarTodo() {
 /* ======================= PIEZAS ======================= */
 
 /** Lee una pagina de registros ordenados por id, a partir del ultimo leido. */
-function consultar_(cursor, limite, soloIds) {
-  var q = { from: [{ collectionId: COLECCION }], orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }], limit: limite };
+function consultar_(coleccion, cursor, limite, soloIds) {
+  var q = { from: [{ collectionId: coleccion }], orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }], limit: limite };
   if (cursor) q.startAt = { values: [{ referenceValue: cursor }], before: false };
   if (soloIds) q.select = { fields: [{ fieldPath: '__name__' }] };
   var resp, txt;
@@ -212,7 +218,11 @@ function recorrerCopia_(fn) {
   if (!archivos.length) throw new Error('La copia del ' + RESTAURAR_FECHA + ' no tiene archivos.');
   for (var i = 0; i < archivos.length; i++) {
     var docs = JSON.parse(Utilities.ungzip(archivos[i].getBlob().setContentType('application/x-gzip')).getDataAsString());
-    for (var j = 0; j < docs.length; j++) if (fn(docs[j]) === true) return;
+    for (var j = 0; j < docs.length; j++) {
+      // copias viejas: los registros de personal (RH-) estaban en 'fichas'; se devuelven a la coleccion privada
+      docs[j].name = docs[j].name.replace('/documents/fichas/RH-', '/documents/personal/RH-');
+      if (fn(docs[j]) === true) return;
+    }
   }
 }
 

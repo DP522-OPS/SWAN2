@@ -81,7 +81,8 @@ td.l,th.l{text-align:left}
 
 <script>
 var CFG = {apiKey:'AIzaSyAZkeIEa2xhXeyV6Ndy18FFJ3a6msCEyWQ',authDomain:'swantex-produccion.firebaseapp.com',projectId:'swantex-produccion',storageBucket:'swantex-produccion.firebasestorage.app',messagingSenderId:'',appId:''};
-var db=null, col=null;
+var db=null, col=null, colV=null;   // col = colección privada 'personal'; colV = 'fichas', la que comparten los equipos
+var PORMOVER=null, MOVIENDO='';   // null = comprobando; mientras haya registros viejos no se deja editar, para no crear duplicados
 var P={}, NOV=[], TU={}, MA={}, ARCH=[], COB=[];
 var tab='personal', mes='', brush='A-8', fPers='', fCot='';
 var SH={'D':{n:'D',c:'sD'},'N':{n:'N',c:'sN'},'L':{n:'L',c:'sL'}};
@@ -122,10 +123,10 @@ function hh(x){return (x/60).toFixed(1).replace('.0','');}
 function sha(t){return crypto.subtle.digest('SHA-256',new TextEncoder().encode('swx-rh|'+t)).then(function(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2);}).join('');});}
 function boot(){
   mes=hoy().slice(0,7);
-  try{(firebase.apps.length?firebase.app():firebase.initializeApp(CFG));db=firebase.firestore();col=db.collection('fichas');}catch(e){}
+  try{(firebase.apps.length?firebase.app():firebase.initializeApp(CFG));db=firebase.firestore();col=db.collection('personal');colV=db.collection('fichas');}catch(e){}
   if(!col){$('lock').style.display='block';$('lock').innerHTML='Sin conexión a la base de datos.';return;}
   var ok=false;try{ok=sessionStorage.getItem('rh_ok')==='1';}catch(e){}
-  col.doc('RH-CONFIG').get().then(function(d){
+  col.doc('RH-CONFIG').get().then(function(d){return d.exists?d:colV.doc('RH-CONFIG').get();}).then(function(d){
     var h=d.exists&&d.data().pin;
     if(ok&&h){entrar();return;}
     var L=$('lock');L.style.display='block';
@@ -136,7 +137,7 @@ function boot(){
         else if(x===h){try{sessionStorage.setItem('rh_ok','1');}catch(e){}entrar();}
         else $('pinm').textContent='Clave incorrecta';});};
     $('pinb').onclick=go;$('pin').onkeydown=function(e){if(e.key==='Enter')go();};
-  }).catch(function(){$('lock').style.display='block';$('lock').innerHTML='No se pudo conectar. Revisa internet.';});
+  }).catch(function(e){$('lock').style.display='block';$('lock').innerHTML=(e&&e.code==='permission-denied')?'<h2>🔒 Personal</h2>Esta cuenta no tiene permiso para ver Personal.':'No se pudo conectar. Revisa internet.';});
 }
 function entrar(){
   $('lock').style.display='none';$('app').style.display='block';
@@ -146,7 +147,43 @@ function entrar(){
   col.where('tipo','==','rh_marc').onSnapshot(function(s){MA={};s.forEach(function(d){var x=d.data();MA[x.mes]=x.m||{};});draw();});
   col.where('tipo','==','rh_cob').onSnapshot(function(s){COB=[];s.forEach(function(d){var r=d.data().r||{};Object.keys(r).forEach(function(k){COB.push(r[k]);});});draw();});
   col.where('tipo','==','rh_arch').onSnapshot(function(s){ARCH=[];s.forEach(function(d){var x=d.data();x.id=d.id;ARCH.push(x);});draw();Array.prototype.forEach.call(document.querySelectorAll('.ab'),function(e){e.innerHTML=archInner(e.getAttribute('data-o'));});});
+  buscarViejos();
   draw();
+}
+/* ---------- pasar los registros RH-* de 'fichas' (la ven todos los equipos) a 'personal' (solo administradores) ---------- */
+function viejos(n){var id=firebase.firestore.FieldPath.documentId();return colV.where(id,'>=','RH-').where(id,'<','RH-\uf8ff').limit(n).get({source:'server'});}
+function buscarViejos(){viejos(1).then(function(s){PORMOVER=!s.empty;draw();}).catch(function(){PORMOVER='error';draw();});}
+function firma(x){
+  if(Array.isArray(x))return '['+x.map(firma).join(',')+']';
+  if(x&&typeof x==='object')return '{'+Object.keys(x).sort().map(function(k){return JSON.stringify(k)+':'+firma(x[k]);}).join(',')+'}';
+  return JSON.stringify(x);
+}
+function moverPrivado(){
+  if(MOVIENDO)return;
+  if(!confirm('Se van a pasar los registros de Personal a la zona privada. Cada uno se copia, se comprueba y solo después se borra del lugar viejo.\n\n¿Ya hiciste la copia de seguridad de hoy?'))return;
+  var n=0;MOVIENDO='Moviendo…';draw();
+  function fin(msg){MOVIENDO='';buscarViejos();alert(msg);}
+  function paso(){
+    return viejos(8).then(function(s){                       // de a 8: los documentos adjuntos pesan hasta 700 KB
+      if(s.empty)return fin('Listo: '+n+' registros quedaron en la zona privada.');
+      var L=[];s.forEach(function(d){L.push({id:d.id,data:d.data()});});
+      return leer(L).then(function(ya){
+        var b=db.batch(),k=0;
+        L.forEach(function(x,i){if(!ya[i].exists){b.set(col.doc(x.id),x.data);k++;}});
+        return k?b.commit():null;
+      }).then(function(){return leer(L);}).then(function(q){
+        L.forEach(function(x,i){if(!q[i].exists||firma(q[i].data())!==firma(x.data))throw new Error('El registro '+x.id+' no quedó igual en los dos lados. No se borró.');});
+        var b=db.batch();L.forEach(function(x){b.delete(colV.doc(x.id));});return b.commit();
+      }).then(function(){n+=L.length;MOVIENDO='Moviendo… '+n+' registros';draw();return paso();});
+    });
+  }
+  function leer(L){return Promise.all(L.map(function(x){return col.doc(x.id).get({source:'server'});}));}
+  paso().catch(function(e){fin('Se detuvo después de '+n+' registros. No se perdió nada: lo que falta sigue en su lugar.\n\n'+((e&&e.message)||e));});
+}
+function avisoMover(){
+  if(PORMOVER===null&&!MOVIENDO)return '<div class="card muted">Comprobando registros…</div>';
+  if(PORMOVER==='error'&&!MOVIENDO)return '<div class="card">No se pudo comprobar la base de datos. Revisa internet y recarga la página.</div>';
+  return '<div class="card" style="border:2px solid #b45309;background:#fffbeb"><b>Hay registros de Personal en la zona que ven todos los equipos.</b><div class="muted" style="margin:4px 0 8px">Mientras no los pases, aquí no aparecen y cualquier cuenta de equipo podría leerlos.</div>'+(MOVIENDO?'<b>'+esc(MOVIENDO)+'</b>':'<button class="btn" onclick="moverPrivado()">Pasar a la zona privada</button>')+'</div>';
 }
 function net(ok){$('net').textContent=ok?'● En línea · '+Object.keys(P).length+' personas':'○ Sin conexión';}
 
@@ -155,6 +192,7 @@ function draw(){
   if(!$('app')||$('app').style.display==='none')return;
   var T=[['personal','👥 Personal'],['turnos','📅 Turnos'],['nov','📝 Novedades'],['cot','⏱ Timbradas y horas'],['arch','📎 Archivos']];
   $('tabs').innerHTML=T.map(function(t){return '<button class="tab'+(tab===t[0]?' on':'')+'" onclick="tab=\''+t[0]+'\';draw()">'+t[1]+'</button>';}).join('');
+  if(PORMOVER!==false||MOVIENDO){$('main').innerHTML=avisoMover();return;}
   var a=document.activeElement; if(a&&(a.id==='fp'||a.id==='fcot')){}
   var h='';
   if(tab==='personal')h=vPersonal();else if(tab==='turnos')h=vTurnos();else if(tab==='nov')h=vNov();else if(tab==='cot')h=vCot();else h=vArch();
@@ -171,33 +209,39 @@ function avatar(p){return '<div class="av">'+(p.foto?'<img src="'+p.foto+'">':es
 function vPersonal(){
   var q=norm(fPers);
   var l=pList(false).filter(function(p){return !q||norm(p.nombre+' '+p.cedula+' '+p.cargo+' '+p.equipo).indexOf(q)>=0;});
-  var h='<div class="bar"><input id="fp" placeholder="Buscar nombre, cédula, equipo…" value="'+esc(fPers)+'" oninput="fPers=this.value;draw()" style="flex:1;min-width:180px"><button class="btn g" onclick="editP()">+ Nueva persona</button><button class="btn o" onclick="traerOps()">Traer operarios del sistema</button><button class="btn o" onclick="aplicarLista()">Cargar pauta de la lista de turnos</button></div>';
+  var h='<div class="bar"><input id="fp" placeholder="Buscar nombre, cédula, equipo…" value="'+esc(fPers)+'" oninput="fPers=this.value;draw()" style="flex:1;min-width:180px"><button class="btn g" onclick="editP()">+ Nueva persona</button><button class="btn o" onclick="traerOps()">Traer operarios del sistema</button><label class="btn o">Cargar pauta desde archivo<input type="file" accept=".json,application/json" style="display:none" onchange="leerLista(this)"></label></div>';
   h+='<div class="grid">'+l.map(function(p){return '<button class="pc'+(p.activo===false?' off':'')+'" onclick="verP(\''+p.id+'\')">'+avatar(p)+'<div><b>'+esc(p.nombre)+'</b><small>'+esc(p.cargo||'Operario')+(p.equipo?' · '+esc(p.equipo):'')+'</small>'+(p.activo===false?'<small>Retirado</small>':'')+'</div></button>';}).join('')+'</div>';
   if(!l.length)h+='<div class="card muted">Aún no hay personas. Usa “Traer operarios del sistema” para empezar con los que ya existen.</div>';
   return h;
 }
 
-/* Pauta inicial tomada de la "Lista de turnos circulares" del 19 al 25 de octubre de 2026 */
-function W(l,r,sa){return ['',l,r,r,r,r,sa||''];}
-var NOCHE=W('18:00-06:00','18:00-06:00','18:00-06:00');
-var VACIO=['','','','','','',''];
-var LISTA=[
-];
-function aplicarLista(){
-  if(!confirm('Se va a cargar la pauta de horario de la lista del 19 de octubre en las '+LISTA.length+' personas (cargo, equipo, turno y horarios). ¿Seguir?'))return;
+/* La pauta (cédulas, cargos y horarios) NO va en este archivo: el repositorio es público.
+   Se carga desde un archivo .json que guarda el administrador en su computador. */
+function leerLista(inp){
+  var f=inp.files[0];inp.value='';if(!f)return;
+  var r=new FileReader();
+  r.onload=function(){
+    var L;try{L=JSON.parse(r.result);}catch(e){toast('Ese archivo no es una pauta válida');return;}
+    if(!Array.isArray(L)||!L.length||!L.every(function(x){return x&&x.nombre&&Array.isArray(x.d)&&x.d.length===7&&Array.isArray(x.n)&&x.n.length===7;})){toast('Ese archivo no es una pauta válida');return;}
+    aplicarLista(L);
+  };
+  r.readAsText(f);
+}
+function aplicarLista(LISTA){
+  if(!confirm('Se va a cargar la pauta de horario del archivo en las '+LISTA.length+' personas (cargo, equipo, turno y horarios). ¿Seguir?'))return;
   var bt=db.batch(),n=0,falt=[];
   LISTA.forEach(function(L){
-    var p=(L.c&&buscaP(L.c))||buscaP(L.n);
+    var p=(L.cedula&&buscaP(L.cedula))||buscaP(L.nombre);
     var id=p?p.id:'RH-P-'+uid();
-    if(!p)falt.push(L.n);
-    bt.set(col.doc(id),{tipo:'rh_persona',nombre:p?p.nombre:L.n,cedula:(p&&p.cedula)||L.c,cargo:L.g,equipo:L.e,activo:true,
-      rot:L.r,grp:L.gr||'A',alm:L.a,d:L.d,n:L.x,ts:Date.now()},{merge:true});
+    if(!p)falt.push(L.nombre);
+    bt.set(col.doc(id),{tipo:'rh_persona',nombre:p?p.nombre:L.nombre,cedula:(p&&p.cedula)||L.cedula||'',cargo:L.cargo||'',equipo:L.equipo||'',activo:true,
+      rot:L.rot||'rota',grp:L.grp||'A',alm:+L.alm||0,d:L.d,n:L.n,ts:Date.now()},{merge:true});
     n++;
   });
   bt.commit().then(function(){toast(n+' personas actualizadas'+(falt.length?' · '+falt.length+' creadas':''));});
 }
 function traerOps(){
-  col.doc('SWAN2-OPS-CONFIG').get().then(function(d){
+  colV.doc('SWAN2-OPS-CONFIG').get().then(function(d){
     var ops=(d.exists&&d.data().ops)||[];var linked={};Object.keys(P).forEach(function(k){if(P[k].opId)linked[P[k].opId]=1;});
     var n=0,b=db.batch();
     ops.forEach(function(o){if(!o||!o.id||!o.name||linked[o.id])return;
@@ -515,7 +559,7 @@ function tarjeta(rows,f){
   var tit=function(x){return x.toLowerCase().replace(/(^|\s)\S/g,function(c){return c.toUpperCase();});};
   $('sheet').innerHTML='<h2>Reporte de timbradas detectado<button class="btn o s" onclick="cerrar()">✕</button></h2>'+
   '<div class="card">Periodo <b>'+fmt(dmin)+' a '+fmt(dmax)+'</b> · '+B.length+' personas · '+B.reduce(function(a,b){return a+b.dias.reduce(function(x,d){return x+d.h.length;},0);},0)+' marcaciones.</div>'+
-  (nuevos.length?'<div class="muted" style="margin-bottom:6px">Estas personas no están en el sistema. Marca las que quieres crear (se usan cédula, nombre, cargo e ingreso del reporte):</div>'+nuevos.map(function(b,i){return '<label style="display:block;padding:3px 0"><input type="checkbox" class="nw" data-i="'+B.indexOf(b)+'" '+(b.cedula==='0000000000'?'':'checked')+'> '+esc(tit(b.nombre))+' <span class="muted">· CC '+esc(b.cedula)+' · '+esc(tit(b.cargo))+'</span></label>';}).join(''):'<div class="card">Todas las personas ya existen.</div>')+
+  (nuevos.length?'<div class="muted" style="margin-bottom:6px">Estas personas no están en el sistema. Marca las que quieres crear (se usan cédula, nombre, cargo e ingreso del reporte):</div>'+nuevos.map(function(b,i){return '<label style="display:block;padding:3px 0"><input type="checkbox" class="nw" data-i="'+B.indexOf(b)+'" checked> '+esc(tit(b.nombre))+' <span class="muted">· CC '+esc(b.cedula)+' · '+esc(tit(b.cargo))+'</span></label>';}).join(''):'<div class="card">Todas las personas ya existen.</div>')+
   '<div style="margin-top:12px"><button class="btn g" onclick="aplicarTarjeta()">Cargar timbradas</button></div>';
   $('ov').classList.add('on');
 }
@@ -636,7 +680,7 @@ function exportar(){
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(d),'Detalle');
   XLSX.writeFile(wb,'Personal_'+mes+'.xlsx');
 }
-boot();boot();
+boot();
 </script>
 </body>
 </html>
