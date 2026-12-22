@@ -3860,7 +3860,22 @@ function markLotePushed(id, upd) {
     if (all[i].id === id) { if (all[i]._upd === upd) { all[i]._p = upd; ssRaw('lotes', all); } break; }
   }
 }
+// ----- Corte: borron y cuenta nueva -----
+// limpieza.html escribe SWAN2-CORTE {ts}. Todo lote creado antes de ese momento se quita de este equipo
+// y no se vuelve a subir ni a recibir. Asi un celular que estuvo apagado semanas no revive lo viejo.
+var CORTE_DOC = 'SWAN2-CORTE', CORTE = Number(sg('corte', 0)) || 0, _corteOk = false;
+function loteViejo(l) { return CORTE > 0 && (Number(l && l.ts) || 0) < CORTE; }
+function aplicarCorte(ts) {
+  ts = Number(ts) || 0;
+  if (ts !== CORTE) { CORTE = ts; ssRaw('corte', ts); PROY_HIST = null; try { localStorage.removeItem('swx_proy_hist'); } catch(e) {} }
+  if (!ts) return;
+  var all = sg_lotes(), quedan = all.filter(function(l) { return !loteViejo(l); });
+  if (quedan.length === all.length) return;
+  ssRaw('lotes', quedan); ssRaw('lotes_del', []);
+  onLotesRemoteChange();
+}
 function pushLotes() {
+  if (!_corteOk) { renderCloudPill(); return; }   // primero se sabe si hubo corte; despues se sube
   var db = initFichasFirebase();
   if (!db) { lotesCloudState('offline'); return; }
   var col = db.collection('fichas'), all = sg_lotes();
@@ -3907,6 +3922,7 @@ function lotesCloudError(e) {
 // Mezcla UN lote recibido de la nube. Devuelve true si cambio algo local.
 function mergeRemoteLote(r) {
   if (!r || !r.id) return false;
+  if (!r._del && loteViejo(r)) return false;   // anterior al corte
   var dq = sg('lotes_del', []);
   for (var d = 0; d < dq.length; d++) if (dq[d].id === r.id && !r._del) return false; // lo borre aqui y falta subir la lapida
   var all = sg_lotes(), idx = -1;
@@ -3949,7 +3965,7 @@ function onLotesRemoteChange() {
   if (_fichaMaq) renderLive();
   if (on('view-reg')) { try { updateRegStatus(); } catch(e) {} }
 }
-var _lotesUnsub = null, _lotesUnsubA = null, _lotesRecon = {};
+var _lotesUnsub = null, _lotesUnsubA = null, _corteUnsub = null, _lotesRecon = {};
 // AHORRO DE LECTURAS: ya no se descarga todo el historial. Se escuchan (1) los lotes tocados en los
 // ultimos N dias y (2) todos los que siguen ABIERTOS, aunque sean viejos. Lo anterior ya esta en cada equipo.
 var LOTES_VENTANA_DIAS = 7;
@@ -3983,7 +3999,8 @@ function reconciliarAbiertos(snap) {
 function cerrarListenersLotes() {
   try { if (_lotesUnsub) _lotesUnsub(); } catch(e) {}
   try { if (_lotesUnsubA) _lotesUnsubA(); } catch(e) {}
-  _lotesUnsub = null; _lotesUnsubA = null; _lotesStarted = false;
+  try { if (_corteUnsub) _corteUnsub(); } catch(e) {}
+  _lotesUnsub = null; _lotesUnsubA = null; _corteUnsub = null; _corteOk = false; _lotesStarted = false;
 }
 function startLotesSync() {
   if (_lotesStarted) return;
@@ -3997,6 +4014,14 @@ function startLotesSync() {
     cerrarListenersLotes();
     setTimeout(startLotesSync, 10000);
   };
+  // (0) el corte va primero: hasta no leerlo del servidor no se sube ni se recibe nada
+  _corteUnsub = col.doc(CORTE_DOC).onSnapshot({ includeMetadataChanges: true }, function(d) {
+    if (d.metadata && d.metadata.fromCache) { if (!_corteOk) lotesCloudState('offline'); return; }
+    aplicarCorte(d.exists ? d.data().ts : 0);
+    if (!_corteOk) { _corteOk = true; abrirLotes(col, alError); }
+  }, alError);
+}
+function abrirLotes(col, alError) {
   // (1) tocados en la ventana: un solo filtro de rango sobre _upd (indice automatico)
   _lotesUnsub = col.where('_upd', '>=', lotesDesde()).onSnapshot(function(snap) {
     aplicarSnapLotes(snap);
@@ -4015,6 +4040,7 @@ function startLotesSync() {
 var _lotesUltRefresco = 0;
 function refrescarLotes() {
   if (!_lotesStarted) startLotesSync();
+  if (!_corteOk) return;
   var db = initFichasFirebase(); if (!db || Date.now() - _lotesUltRefresco < 120000) { pushLotes(); return; }
   _lotesUltRefresco = Date.now();
   db.collection('fichas').where('_upd', '>=', lotesDesde(2)).get().then(function(snap) {
@@ -4033,7 +4059,7 @@ document.addEventListener('visibilitychange', function() { if (!document.hidden)
 // Cada celular/PC deja un "latido" (cada ~15 min y cuando cambia su estado de nube) en la nube.
 // Config > Nube lo lista: quien no ha reportado, quien tiene cambios sin subir, errores. Asi se detecta
 // un equipo que no sincroniza ANTES de que el operario lo reporte.
-var APP_VER = '2026-10-26a';
+var APP_VER = '2026-12-22a';
 var _ultLatido = 0, _ultEstadoLatido = '';
 function _lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function _lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }

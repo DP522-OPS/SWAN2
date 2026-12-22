@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swantex - Empezar de cero</title>
+<meta name="robots" content="noindex">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="swx-auth.js?v=1"></script>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f3f5f8;color:#0f172a;margin:0;padding:18px 14px 70px;font-size:15px;line-height:1.45}
+main{max-width:560px;margin:0 auto}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}
+.c{background:#fff;border:1px solid #dbe2ea;border-radius:12px;padding:14px;margin:12px 0}
+.m{color:#5b6777;font-size:13.5px}.r{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid #eef1f5}.r:first-of-type{border-top:0}
+label{display:block;padding:7px 0}input[type=text]{width:100%;box-sizing:border-box;padding:11px;font-size:16px;border:1px solid #b8c3d0;border-radius:9px;margin:6px 0 10px}
+button{width:100%;padding:13px;border:0;border-radius:9px;background:#b91c1c;color:#fff;font-size:15px;font-weight:700;cursor:pointer}button:disabled{background:#cbd5e1;cursor:default}
+.w{color:#92400e}#msg{white-space:pre-wrap;font-weight:600}
+</style>
+</head>
+<body><main>
+<h1>Empezar de cero</h1><div class="m">Borra las pruebas de producción. No toca hojas de vida.</div>
+<div id="app" class="c">Contando registros…</div>
+<script>
+var CFG={apiKey:'AIzaSyAZkeIEa2xhXeyV6Ndy18FFJ3a6msCEyWQ',authDomain:'swantex-produccion.firebaseapp.com',projectId:'swantex-produccion'};
+var ADM=['dposada@swantex.com.co','assistentecirculares@swantex.com.co'];
+var db,col,C={},OCUPADO=false;
+function $(i){return document.getElementById(i);}
+function rango(c,a){var id=firebase.firestore.FieldPath.documentId();return c.where(id,'>=',a).where(id,'<',a+'\uf8ff');}
+function traer(c,a){return rango(c,a).get({source:'server'}).then(function(s){var l=[];s.forEach(function(d){l.push({id:d.id,data:d.data()});});return l;});}
+function contar(){
+  return Promise.all([traer(col,'LOTE-'),traer(col,'AGU-2'),traer(col,'RECIBO-'),traer(col,'MAQNOTA-'),traer(db.collection('personal'),'RH-P-')]).then(function(r){
+    var v=r[0].filter(function(x){return !x.data._del;});
+    C={lotes:r[0],agu:r[1],rec:r[2],vivos:v.length,ab:v.filter(function(x){return x.data.status==='abierto';}).length,maq:r[3].length,per:r[4].length};
+  });
+}
+function fila(a,b){return '<div class="r"><span>'+a+'</span><b>'+b+'</b></div>';}
+function pinta(){
+  $('app').className='';
+  $('app').innerHTML='<div class="c"><h2>Se borra</h2>'+fila('Lotes en el historial (con sus paros)',C.vivos)+fila('De esos, abiertos en máquinas ahora',C.ab)+
+    (C.ab?'<div class="m w">Hay máquinas con lote abierto. Si todavía están produciendo de verdad, espera a que termine el turno.</div>':'')+
+    '<div class="m" style="margin-top:8px">¿También eran pruebas? Márcalo solo si quieres borrarlo:</div>'+
+    '<label><input type="checkbox" id="k_agu"> Consumo de agujas ('+C.agu.length+' meses)</label>'+
+    '<label><input type="checkbox" id="k_rec"> Recibos de hilo ('+C.rec.length+' días)</label></div>'+
+    '<div class="c"><h2>Se conserva</h2>'+fila('Notas en hojas de vida de máquinas',C.maq)+fila('Personas en Personal',C.per)+
+    '<div class="m">También quedan fotos, documentos, turnos, fichas técnicas, desarrollo, bitácora, referencias, operarios, máquinas y stickers NFC.</div></div>'+
+    '<div class="c"><label><input type="checkbox" id="k_bk"> Hoy ya corrí <b>respaldoDiario</b> y terminó bien</label>'+
+    '<div class="m">Escribe BORRAR para confirmar:</div><input type="text" id="t" autocomplete="off"><button id="b" disabled>Borrar las pruebas</button></div>';
+  var f=function(){$('b').disabled=!($('k_bk').checked&&$('t').value.trim().toUpperCase()==='BORRAR');};
+  $('k_bk').onchange=f;$('t').oninput=f;$('b').onclick=borrar;
+}
+function bajar(o){
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:'application/json'}));
+  a.download='pruebas_antes_de_borrar_'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();
+}
+function di(t){$('app').className='c';$('app').innerHTML='<div id="msg"></div>';$('msg').textContent=t;}
+function borrar(){
+  if(OCUPADO)return;OCUPADO=true;
+  var pref=['LOTE-'];if($('k_agu').checked)pref.push('AGU-2');if($('k_rec').checked)pref.push('RECIBO-');
+  var antes={maq:C.maq,per:C.per},n=0;
+  di('Preparando…');
+  contar().then(function(){
+    var o={lotes:C.lotes};if(pref.indexOf('AGU-2')>0)o.agujas=C.agu;if(pref.indexOf('RECIBO-')>0)o.recibos=C.rec;bajar(o);
+    return col.doc('SWAN2-CORTE').set({tipo:'corte',ts:Date.now(),por:firebase.auth().currentUser.email});   // avisa a todos los equipos
+  }).then(function(){
+    function paso(){
+      if(!pref.length)return;
+      return rango(col,pref[0]).limit(300).get({source:'server'}).then(function(s){
+        if(s.empty){pref.shift();return paso();}
+        var b=db.batch();s.forEach(function(d){b.delete(col.doc(d.id));n++;});
+        return b.commit().then(function(){di('Borrando… '+n+' registros. No cierres la página.');return paso();});
+      });
+    }
+    return paso();
+  }).then(contar).then(function(){
+    di('Listo. Se borraron '+n+' registros.\n\nLotes que quedan: '+C.vivos+'\nHojas de vida de máquinas: '+C.maq+' notas (antes '+antes.maq+')\nPersonal: '+C.per+' personas (antes '+antes.per+')');OCUPADO=false;
+  }).catch(function(e){di('Se detuvo después de borrar '+n+' registros. Recarga la página y repite para terminar.\n\n'+((e&&e.message)||e));OCUPADO=false;});
+}
+document.addEventListener('swx-auth',function(e){
+  if(ADM.indexOf(((e.detail&&e.detail.email)||'').toLowerCase())<0){di('Esta cuenta no puede usar esta página.');return;}
+  db=firebase.firestore();col=db.collection('fichas');
+  contar().then(pinta).catch(function(er){di('No se pudo leer la base de datos.\n\n'+((er&&er.message)||er));});
+});
+</script>
+</main></body></html>
