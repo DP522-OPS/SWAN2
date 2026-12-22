@@ -6,7 +6,9 @@
 <title>Consumo de agujas</title>
 <meta name="theme-color" content="#0f2942">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="swx-auth.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -172,7 +174,7 @@ function mecPorId(id){return CONF.mecs.filter(function(m){return m.id===id;})[0]
 
 /* ---------- inicio ---------- */
 function init(){
-  try{firebase.initializeApp(CFG);db=firebase.firestore();}catch(e){$('main').innerHTML='<div class="vacio">No se pudo conectar con la base de datos.</div>';return;}
+  try{(firebase.apps.length?firebase.app():firebase.initializeApp(CFG));db=firebase.firestore();}catch(e){$('main').innerHTML='<div class="vacio">No se pudo conectar con la base de datos.</div>';return;}
   db.enablePersistence({synchronizeTabs:true}).catch(function(){});
   col=db.collection('fichas');FV=firebase.firestore.FieldValue;
   col.doc('AGU-CONFIG').onSnapshot(function(s){

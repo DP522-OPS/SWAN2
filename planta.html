@@ -6,7 +6,9 @@
 <title>Swantex - Planta virtual</title>
 <meta name="theme-color" content="#0f2942">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="swx-auth.js?v=1"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--t:50px}
@@ -439,7 +441,7 @@ function init(){
   var q=new URLSearchParams(location.search);
   render();
   try{
-    firebase.initializeApp(CFG); var db=firebase.firestore(), col=db.collection('fichas');
+    (firebase.apps.length?firebase.app():firebase.initializeApp(CFG)); var db=firebase.firestore(), col=db.collection('fichas');
     col.doc('SWAN2-OPS-CONFIG').get().then(function(d){
       if(!d.exists)return; var x=d.data();
       if(x.maqs&&x.maqs.length)MAQS=x.maqs.filter(function(m){return m&&m.id;});

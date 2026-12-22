@@ -142,9 +142,10 @@ function naturalCmp_(a, b) {
 // Lectura de Firebase (REST)
 // ----------------------------------------------------------------------
 function runQuery_(structuredQuery) {
-  var url = 'https://firestore.googleapis.com/v1/projects/' + PROYECTO + '/databases/(default)/documents:runQuery?key=' + API_KEY;
+  var url = 'https://firestore.googleapis.com/v1/projects/' + PROYECTO + '/databases/(default)/documents:runQuery';
   var resp = UrlFetchApp.fetch(url, {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
     payload: JSON.stringify({ structuredQuery: structuredQuery })
   });
   var code = resp.getResponseCode();

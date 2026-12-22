@@ -6,7 +6,9 @@
 <title>Swantex - Hojas de vida de máquinas</title>
 <meta name="theme-color" content="#0f2942">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="swx-auth.js?v=1"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#f3f5f7;color:#111827;min-height:100vh;padding-bottom:40px}
@@ -135,7 +137,7 @@ function init(){
   NOTAS = lsGet('mv_notas',[]);
   document.getElementById('mec').value = lsGet('mv_mec','');
   try{
-    firebase.initializeApp(CFG); db = firebase.firestore();
+    (firebase.apps.length?firebase.app():firebase.initializeApp(CFG)); db = firebase.firestore();
     db.collection('fichas').doc('SWAN2-OPS-CONFIG').get().then(function(d){
       var m = d.exists && d.data().maqs;
       if (m && m.length) { MAQS = m.filter(function(x){return x&&x.id;}); render(); }

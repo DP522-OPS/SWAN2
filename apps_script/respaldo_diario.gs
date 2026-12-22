@@ -180,7 +180,7 @@ function consultar_(cursor, limite, soloIds) {
   if (soloIds) q.select = { fields: [{ fieldPath: '__name__' }] };
   var resp, txt;
   try {
-    resp = UrlFetchApp.fetch(BASE_ + ':runQuery', { method: 'post', contentType: 'application/json', payload: JSON.stringify({ structuredQuery: q }), muteHttpExceptions: true });
+    resp = UrlFetchApp.fetch(BASE_ + ':runQuery', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, payload: JSON.stringify({ structuredQuery: q }), muteHttpExceptions: true });
     txt = resp.getContentText();
   } catch (e) {
     if (limite > 1) return { reducir: true };   // respuesta demasiado grande: se pide de a menos
@@ -218,7 +218,7 @@ function recorrerCopia_(fn) {
 
 function escribir_(d) {
   var ruta = d.name.split('/documents/')[1].split('/').map(encodeURIComponent).join('/');
-  var r = UrlFetchApp.fetch(BASE_ + '/' + ruta, { method: 'patch', contentType: 'application/json', payload: JSON.stringify({ fields: d.fields }), muteHttpExceptions: true });
+  var r = UrlFetchApp.fetch(BASE_ + '/' + ruta, { method: 'patch', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, payload: JSON.stringify({ fields: d.fields }), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('No se pudo devolver ' + d.name.split('/').pop() + ': ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
 }
 

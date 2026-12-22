@@ -10,7 +10,9 @@
 <link rel="manifest" href="manifest-planeacion.json">
 <meta name="theme-color" content="#b45309">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="swx-auth.js?v=1"></script>
 <style>
 :root{--amber:#f59e0b;--green:#10b981;--blue:#3b82f6;--red:#ef4444;--purple:#8b5cf6}
 *{box-sizing:border-box}
@@ -319,8 +321,7 @@ function initFichasFirebase() {
   if (_fichasDb) return _fichasDb;
   try {
     if (typeof firebase === 'undefined') return null;
-    var app = firebase.apps && firebase.apps.some(function(a){return a.name==='fichas';})
-      ? firebase.app('fichas') : firebase.initializeApp(FICHAS_FB_CFG, 'fichas');
+    var app = firebase.apps && firebase.apps.some(function(a){return a.name==='[DEFAULT]';}) ? firebase.app() : firebase.initializeApp(FICHAS_FB_CFG);
     _fichasDb = app.firestore();
     return _fichasDb;
   } catch(e) { console.error('Firebase fichas error', e); return null; }

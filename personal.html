@@ -7,7 +7,9 @@
 <meta name="theme-color" content="#0f2942">
 <meta name="robots" content="noindex">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="swx-auth.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -120,7 +122,7 @@ function hh(x){return (x/60).toFixed(1).replace('.0','');}
 function sha(t){return crypto.subtle.digest('SHA-256',new TextEncoder().encode('swx-rh|'+t)).then(function(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2);}).join('');});}
 function boot(){
   mes=hoy().slice(0,7);
-  try{firebase.initializeApp(CFG);db=firebase.firestore();col=db.collection('fichas');}catch(e){}
+  try{(firebase.apps.length?firebase.app():firebase.initializeApp(CFG));db=firebase.firestore();col=db.collection('fichas');}catch(e){}
   if(!col){$('lock').style.display='block';$('lock').innerHTML='Sin conexión a la base de datos.';return;}
   var ok=false;try{ok=sessionStorage.getItem('rh_ok')==='1';}catch(e){}
   col.doc('RH-CONFIG').get().then(function(d){

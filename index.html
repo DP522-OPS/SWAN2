@@ -10,7 +10,9 @@
 <link rel="manifest" href="manifest-operario.json">
 <meta name="theme-color" content="#0f7a4d">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="swx-auth.js?v=1"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -3051,8 +3053,7 @@ function initFichasFirebase() {
   if (_fichasDb) return _fichasDb;
   try {
     if (typeof firebase === 'undefined') return null;
-    var app = firebase.apps && firebase.apps.some(function(a){return a.name==='fichas';})
-      ? firebase.app('fichas') : firebase.initializeApp(FICHAS_FB_CFG, 'fichas');
+    var app = firebase.apps && firebase.apps.some(function(a){return a.name==='[DEFAULT]';}) ? firebase.app() : firebase.initializeApp(FICHAS_FB_CFG);
     _fichasDb = app.firestore();
     try { _fichasDb.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch(e) {}
     return _fichasDb;
